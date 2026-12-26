@@ -20,11 +20,15 @@ import Image from "next/image";
 import { memo, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Skeleton from "@/components/SharedComponents/Skeleton";
+import ConfirmationDialog from "@/components/shared/ConfirmationDialog";
 
 type UserProfileRightProps = {
   selectedContact: Contact | null;
   isPending?: boolean;
   onBack?: () => void;
+  onRemoveContact?: () => void;
+  isRemovingContact?: boolean;
+  removeContactError?: string | null;
 };
 
 // Feature configuration
@@ -88,12 +92,16 @@ function UserProfileRight({
   selectedContact,
   isPending = false,
   onBack,
+  onRemoveContact,
+  isRemovingContact = false,
+  removeContactError = null,
 }: UserProfileRightProps) {
   const [isMuted, setIsMuted] = useState(false);
   const [isStarred, setIsStarred] = useState(false);
   const [activeTab, setActiveTab] = useState<
     "overview" | "media" | "files" | "links"
   >("overview");
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
 
   const getInitials = useCallback((firstName: string, lastName: string) => {
     return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase();
@@ -313,6 +321,36 @@ function UserProfileRight({
               );
             })}
           </div>
+          {onRemoveContact && (
+            <>
+              {removeContactError && (
+                <p className="mt-2 text-xs text-red-600" role="alert">{removeContactError}</p>
+              )}
+              <button
+                type="button"
+                disabled={isRemovingContact}
+                onClick={() => setConfirmRemoveOpen(true)}
+                className="mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-60"
+              >
+                <Trash2 size={18} strokeWidth={1.5} />
+                {isRemovingContact ? "Removing contact…" : "Remove contact"}
+              </button>
+              <ConfirmationDialog
+                isOpen={confirmRemoveOpen}
+                setOpen={setConfirmRemoveOpen}
+                title="Remove contact"
+                description={`Remove ${selectedContact.first_name} ${selectedContact.last_name} from your contacts?`}
+                confirmText="Remove contact"
+                cancelText="Keep contact"
+                variant="danger"
+                onConfirm={() => {
+                  onRemoveContact();
+                  setConfirmRemoveOpen(false);
+                }}
+                onCancel={() => setConfirmRemoveOpen(false)}
+              />
+            </>
+          )}
         </div>
 
         {/* Danger Zone */}

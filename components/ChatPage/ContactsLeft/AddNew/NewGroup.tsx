@@ -22,6 +22,9 @@ import {
 import { Contact } from "@/app/types/types";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import Image from "next/image";
+import { useAuth } from "@clerk/nextjs";
+import { useQueryClient } from "@tanstack/react-query";
+import { createGroupConversation } from "@/lib/conversations";
 
 interface NewGroupProps {
   contacts: Contact[];
@@ -36,6 +39,8 @@ interface GroupFormData {
 }
 
 export default function NewGroup({ contacts }: NewGroupProps) {
+  const { getToken } = useAuth();
+  const queryClient = useQueryClient();
   const { isCreateGroupOpen, setIsCreateGroupOpen } = useChatContacts();
   const groupModalRef = useClickOutside<HTMLDivElement>({
     enabled: isCreateGroupOpen,
@@ -137,7 +142,7 @@ export default function NewGroup({ contacts }: NewGroupProps) {
     searchInputRef.current?.focus();
   };
 
-  const handleRemoveMember = (contactId: number) => {
+  const handleRemoveMember = (contactId: number | string) => {
     setSelectedMembers((prev) => prev.filter((m) => m.id !== contactId));
   };
 
@@ -147,25 +152,23 @@ export default function NewGroup({ contacts }: NewGroupProps) {
       setStep(1);
       return;
     }
+    if (selectedMembers.length === 0) {
+      setError("Choose at least one member");
+      setStep(2);
+      return;
+    }
 
     setIsSubmitting(true);
     setError("");
 
     try {
-      const groupPayload = {
-        name: groupData.name,
-        description: groupData.description,
-        isPrivate: groupData.isPrivate,
-        photo: groupData.photo,
-        members: selectedMembers.map((m) => m.id),
-      };
-
-      // TODO: Replace with actual API call
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      console.log("Creating group:", groupPayload);
+      const token = await getToken();
+      if (!token) throw new Error("Your session has expired. Please sign in again.");
+      await createGroupConversation(token, groupData.name.trim(), selectedMembers.map((member) => String(member.id)));
+      await queryClient.invalidateQueries({ queryKey: ["contacts"] });
       handleReset();
-    } catch {
-      setError("Failed to create group. Please try again.");
+    } catch (creationError) {
+      setError(creationError instanceof Error ? creationError.message : "Failed to create group. Please try again.");
     } finally {
       setIsSubmitting(false);
     }

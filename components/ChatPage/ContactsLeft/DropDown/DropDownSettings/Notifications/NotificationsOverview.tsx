@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bell, X } from "lucide-react";
 import axios from "axios";
@@ -28,14 +28,16 @@ export default function NotificationsOverview({
 }) {
   const { getToken } = useAuth();
   const queryClient = useQueryClient();
-  const requestsQuery = useQuery({
+  const requestsQuery = useInfiniteQuery({
     queryKey: incomingRequestsKey,
     enabled: open,
-    queryFn: async () => {
+    queryFn: async ({ pageParam, signal }) => {
       const token = await getToken();
       if (!token) throw new Error("Your session has expired. Please sign in again.");
-      return fetchIncomingContactRequests(token);
+      return fetchIncomingContactRequests(token, pageParam, signal);
     },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
     staleTime: 30_000,
     retry: 1,
   });
@@ -54,7 +56,10 @@ export default function NotificationsOverview({
     },
     onError: (error) => {
       if (axios.isAxiosError(error) && error.response?.status === 409) {
-        void queryClient.invalidateQueries({ queryKey: incomingRequestsKey });
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: incomingRequestsKey }),
+          queryClient.invalidateQueries({ queryKey: ["contacts"] }),
+        ]);
       }
     },
   });
@@ -74,13 +79,13 @@ export default function NotificationsOverview({
 
   const requests = useMemo(
     () =>
-      [...(requestsQuery.data?.data ?? [])].sort(
+      [...(requestsQuery.data?.pages.flatMap((page) => page.data) ?? [])].sort(
         (first, second) =>
           new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime(),
       ),
-    [requestsQuery.data?.data],
+    [requestsQuery.data?.pages],
   );
-  const pendingCount = requestsQuery.data?.nextCursor
+  const pendingCount = requestsQuery.hasNextPage
     ? "50+"
     : String(requests.length);
   const countLabel = requestsQuery.isPending
@@ -155,6 +160,9 @@ export default function NotificationsOverview({
                   respondMutation.mutate({ requestId, action });
                 }}
                 onRetry={() => void requestsQuery.refetch()}
+                hasMore={Boolean(requestsQuery.hasNextPage)}
+                isLoadingMore={requestsQuery.isFetchingNextPage}
+                onLoadMore={() => void requestsQuery.fetchNextPage()}
               />
             </div>
           </motion.section>

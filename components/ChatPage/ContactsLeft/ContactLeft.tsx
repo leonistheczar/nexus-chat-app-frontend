@@ -16,6 +16,8 @@ type ContactLeftProps = {
   onSelectContact: (contact: Contact) => void;
   isPending: boolean;
   isError: boolean;
+  error: unknown;
+  onRetry: () => void;
   showContacts: boolean;
   setShowContacts: React.Dispatch<React.SetStateAction<boolean>>;
   setOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -30,6 +32,18 @@ function formatMessagePreview(message: string | undefined | null): string {
   const text = message ?? "";
   if (text.length <= 30) return text;
   return `${text.slice(0, 30)}...`;
+}
+
+function getContactsErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && "response" in error) {
+    const response = (error as { response?: { data?: { message?: unknown } } }).response;
+    if (typeof response?.data?.message === "string") return response.data.message;
+  }
+  if (error instanceof Error && error.message === "Network Error") {
+    return "Could not reach the Nexus backend. Check that it is running and try again.";
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return "Could not load conversations. Please try again.";
 }
 
 type ContactItemProps = {
@@ -55,15 +69,22 @@ const ContactItem = memo(function ContactItem({
         }`}
       >
         <div className="relative w-12 h-12 shrink-0 overflow-hidden rounded-full shadow-sm">
-          <Image
-            src={`${contact.profile_pic}`}
-            alt={`${contact.first_name} ${contact.last_name}`}
-            fill
-            className="object-cover"
-            sizes="48px"
-            priority={isPriority}
-            loading={isPriority ? undefined : "lazy"}
-          />
+          {contact.profile_pic ? (
+            <Image
+              src={contact.profile_pic}
+              alt={`${contact.first_name} ${contact.last_name}`}
+              fill
+              className="object-cover"
+              sizes="48px"
+              priority={isPriority}
+              loading={isPriority ? undefined : "lazy"}
+              unoptimized
+            />
+          ) : (
+            <span className="grid h-full w-full place-items-center bg-primary-200 text-sm font-semibold text-primary-700">
+              {`${contact.first_name[0] ?? "N"}${contact.last_name[0] ?? ""}`.toUpperCase()}
+            </span>
+          )}
         </div>
         <div className="flex flex-col">
           <p className="font-medium truncate">
@@ -85,6 +106,8 @@ type SidebarBodyProps = {
   filteredContacts: Contact[];
   isPending: boolean;
   isError: boolean;
+  error: unknown;
+  onRetry: () => void;
   selectedContact: Contact | null;
   onSelect: (contact: Contact) => void;
   inputName: string;
@@ -105,6 +128,8 @@ function SidebarBody({
   inputName,
   isPending,
   isError,
+  error,
+  onRetry,
   openDrop,
   setOpenDrop,
   setOpen,
@@ -260,7 +285,16 @@ function SidebarBody({
           </li>
         ) : isError ? (
           <li className="px-2 py-4 text-sm text-center text-red-600" role="alert">
-            Failed to fetch contacts. Please try again.
+          <div className="space-y-2">
+            <p>{getContactsErrorMessage(error)}</p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded-md px-2 py-1 text-xs font-medium text-primary-700 underline underline-offset-2"
+            >
+              Try again
+            </button>
+          </div>
           </li>
         ) : filteredContacts.length === 0 ? (
           <li className="text-sm text-center text-text-600 px-2 mt-4">
@@ -288,6 +322,8 @@ function ContactLeft({
   selectedContact,
   isPending,
   isError,
+  error,
+  onRetry,
   onSelectContact,
   showContacts,
   setShowContacts,
@@ -331,6 +367,8 @@ function ContactLeft({
           filteredContacts={filteredContacts}
           isPending={isPending}
           isError={isError}
+          error={error}
+          onRetry={onRetry}
           selectedContact={selectedContact}
           onSelect={handleSelect}
           inputName="contact-search-desktop"
@@ -357,6 +395,8 @@ function ContactLeft({
             filteredContacts={filteredContacts}
             isPending={isPending}
             isError={isError}
+            error={error}
+            onRetry={onRetry}
             selectedContact={selectedContact}
             onSelect={handleSelect}
             inputName="contact-search-mobile"

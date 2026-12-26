@@ -12,29 +12,26 @@ import MessageInput from "./MessageInput";
 import EmptyState from "./EmptyState";
 import ConfirmationDialog from "@/components/shared/ConfirmationDialog";
 import Skeleton from "@/components/SharedComponents/Skeleton";
+import useCurrentUser from "@/hooks/useCurrentUser";
 
 type MainChatProps = {
   selectedContact: Contact | null;
   isSelfChat?: boolean;
   conversationId?: string | null;
+  isConversationOpening?: boolean;
+  conversationError?: string | null;
   isContactsPending?: boolean;
   showContacts: boolean;
   setShowContacts: React.Dispatch<React.SetStateAction<boolean>>;
   onAvatarClick?: () => void;
 };
 
-const currentUser: User = {
-  id: 0,
-  firstName: "You",
-  lastName: "",
-  contact: "",
-  profilePic: "",
-};
-
 function MainChat({
   selectedContact,
   isSelfChat = false,
   conversationId = null,
+  isConversationOpening = false,
+  conversationError = null,
   isContactsPending = false,
   showContacts,
   setShowContacts,
@@ -44,103 +41,55 @@ function MainChat({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [selectedMessage, setSelectedMessage] = useState<number | string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const selfChatQuery = useConversationMessages(isSelfChat ? conversationId : null);
-  const sendSelfChatMessage = useMutation({
-    mutationFn: selfChatQuery.sendMessage,
-  });
+  const { data: profile } = useCurrentUser();
+  const currentUser: User = {
+    id: profile?.id ?? "me",
+    firstName: profile?.firstName ?? "You",
+    lastName: profile?.lastName ?? "",
+    contact: "",
+    profilePic: profile?.avatarUrl ?? "",
+  };
+  const conversationQuery = useConversationMessages(conversationId);
+  const sendConversationMessage = useMutation({ mutationFn: conversationQuery.sendMessage });
 
-  // Initialize messages when contact changes
   useEffect(() => {
-    if (isSelfChat) {
-      setMessages([]);
-      setIsLoading(
-        selfChatQuery.connected &&
-          Boolean(conversationId) &&
-          !selfChatQuery.joined &&
-          !selfChatQuery.joinError,
-      );
-    } else if (selectedContact) {
-      setIsLoading(true);
-      
-      // Simulate loading delay for smoother transition
-      const timeoutId = setTimeout(() => {
-        const contactAsUser: User = {
-          id: selectedContact.id,
-          firstName: selectedContact.first_name,
-          lastName: selectedContact.last_name,
-          contact: selectedContact.contact,
-          profilePic: selectedContact.profile_pic,
-        };
-
-        const initialMessages: ChatMessage[] = selectedContact.message
-          ? [
-              {
-                id: Date.now(),
-                sender: contactAsUser,
-                content: selectedContact.message,
-                createdAt: new Date(),
-                isRead: true,
-              },
-            ]
-          : [];
-
-        setMessages(initialMessages);
-        setIsLoading(false);
-      }, 200);
-
-      return () => clearTimeout(timeoutId);
-    } else {
+    if (!conversationId) {
       setMessages([]);
       setIsLoading(false);
+      return;
     }
-  }, [selectedContact?.id, isSelfChat, selfChatQuery.isPending, selfChatQuery.joined]);
+    setIsLoading(conversationQuery.connected && !conversationQuery.joined && !conversationQuery.joinError);
+  }, [conversationId, conversationQuery.connected, conversationQuery.joined, conversationQuery.joinError]);
 
   useEffect(() => {
-    if (!isSelfChat) return;
-    const serverMessages = selfChatQuery.data?.pages
+    const serverMessages = conversationQuery.data?.pages
       .flatMap((page) => page.data)
       .slice()
       .reverse()
-      .map((message: TextMessageEvent): ChatMessage => ({
-        id: message.id,
-        sender: currentUser,
-        content: message.body,
-        createdAt: new Date(message.createdAt),
-        isRead: true,
-      })) ?? [];
+      .map((message: TextMessageEvent): ChatMessage => {
+        const isMine = message.senderId === profile?.id;
+        const sender: User = isMine || isSelfChat ? currentUser : {
+          id: selectedContact?.id ?? message.senderId,
+          firstName: selectedContact?.first_name ?? "Contact",
+          lastName: selectedContact?.last_name ?? "",
+          contact: selectedContact?.contact ?? "",
+          profilePic: selectedContact?.profile_pic ?? "",
+        };
+        return { id: message.id, sender, content: message.body, createdAt: new Date(message.createdAt), isRead: true };
+      }) ?? [];
     setMessages(serverMessages);
-    setIsLoading(
-      selfChatQuery.connected &&
-        Boolean(conversationId) &&
-        !selfChatQuery.joined &&
-        !selfChatQuery.joinError,
-    );
-  }, [isSelfChat, selfChatQuery.data, selfChatQuery.isPending, selfChatQuery.joined]);
+    setIsLoading(Boolean(conversationId && conversationQuery.connected && !conversationQuery.joined && !conversationQuery.joinError));
+  }, [conversationId, conversationQuery.data, conversationQuery.connected, conversationQuery.joined, conversationQuery.joinError, profile?.id, selectedContact, isSelfChat]);
 
   // Handle send message
   const handleSendMessage = useCallback(
     async (content: string) => {
       if (!selectedContact) return;
 
-      if (isSelfChat) {
-        await sendSelfChatMessage.mutateAsync(content);
-        return;
-      }
-
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 100));
-
-      const message: ChatMessage = {
-        id: Date.now(),
-        sender: currentUser,
-        content,
-        createdAt: new Date(),
-        isRead: false,
-      };
-
-      setMessages((prev) => [...prev, message]);
+      if (!conversationId) return;
+      await sendConversationMessage.mutateAsync(content);
     },
-    [selectedContact, isSelfChat, sendSelfChatMessage]
+    [selectedContact, conversationId, sendConversationMessage]
   );
 
   // Handle delete message (shows confirmation)
@@ -232,7 +181,7 @@ function MainChat({
             />
 
             <div id="chat" className="flex flex-col flex-1 justify-end min-h-0">
-              {isLoading ? (
+              {isLoading || isConversationOpening ? (
                 <div
                   className="flex flex-1 flex-col justify-end gap-4 p-4"
                   role="status"
@@ -250,14 +199,19 @@ function MainChat({
                 </div>
               ) : (
                 <>
-                  {isSelfChat && selfChatQuery.isError && (
+                  {conversationId && conversationQuery.isError && (
                     <p role="alert" className="px-4 py-2 text-sm text-red-600">
-                      Could not load your notes. {selfChatQuery.error.message}
+                      Could not load messages. {conversationQuery.error.message}
                     </p>
                   )}
-                  {isSelfChat && selfChatQuery.joinError && (
+                  {conversationId && conversationQuery.joinError && (
                     <p role="alert" className="px-4 py-2 text-sm text-red-600">
-                      Could not open your notes. {selfChatQuery.joinError}
+                      Could not open this conversation. {conversationQuery.joinError}
+                    </p>
+                  )}
+                  {!isSelfChat && conversationError && (
+                    <p role="alert" className="px-4 py-2 text-sm text-red-600">
+                      Could not open this conversation. {conversationError}
                     </p>
                   )}
                   {isSelfChat && !conversationId && (
@@ -265,26 +219,26 @@ function MainChat({
                       Your self chat is not available for this account yet.
                     </p>
                   )}
-                  {isSelfChat && selfChatQuery.isError &&
-                    "code" in selfChatQuery.error &&
-                    selfChatQuery.error.code === "INVALID_CURSOR" && (
+                  {conversationId && conversationQuery.isError &&
+                    "code" in conversationQuery.error &&
+                    conversationQuery.error.code === "INVALID_CURSOR" && (
                       <button
                         type="button"
                         className="mx-4 my-2 self-start text-sm text-primary-700 underline"
-                        onClick={() => void selfChatQuery.restartHistory()}
+                        onClick={() => void conversationQuery.restartHistory()}
                       >
                         Refresh message history
                       </button>
                     )}
-                  {isSelfChat && !selfChatQuery.connected && (
+                  {conversationId && !conversationQuery.connected && (
                     <p role="status" className="px-4 py-2 text-sm text-text-500">
-                      {selfChatQuery.connectionError ??
+                      {conversationQuery.connectionError ??
                         "Reconnecting to chat… Your unsent draft will stay in the composer."}
                     </p>
                   )}
-                  {isSelfChat && sendSelfChatMessage.isError && (
+                  {conversationId && sendConversationMessage.isError && (
                     <p role="alert" className="px-4 py-2 text-sm text-red-600">
-                      Message could not be sent. {sendSelfChatMessage.error.message}
+                      Message could not be sent. {sendConversationMessage.error.message}
                     </p>
                   )}
                   <MessageList
@@ -292,15 +246,15 @@ function MainChat({
                     currentUserId={currentUser.id}
                     onDeleteMessage={handleDeleteRequest}
                     onCopyMessage={handleCopyMessage}
-                    canLoadOlder={isSelfChat && selfChatQuery.hasNextPage}
-                    isLoadingOlder={selfChatQuery.isFetchingNextPage}
-                    onLoadOlder={() => void selfChatQuery.fetchNextPage()}
-                    canDeleteMessages={!isSelfChat}
+                    canLoadOlder={Boolean(conversationId && conversationQuery.hasNextPage)}
+                    isLoadingOlder={conversationQuery.isFetchingNextPage}
+                    onLoadOlder={() => void conversationQuery.fetchNextPage()}
+                    canDeleteMessages={false}
                   />
 
                   <MessageInput
                     onSendMessage={handleSendMessage}
-                    disabled={isSelfChat && (!selfChatQuery.connected || !selfChatQuery.joined)}
+                    disabled={isConversationOpening || !conversationId || !conversationQuery.connected || !conversationQuery.joined}
                     maxLength={10_000}
                     placeholder={isSelfChat ? "Write a note to yourself..." : `Message ${selectedContact.first_name}...`}
                   />

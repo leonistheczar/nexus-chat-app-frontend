@@ -35,7 +35,7 @@ const formatDayLabel = (date: Date) => {
 
 type MessageListProps = {
   messages: ChatMessage[];
-  currentUserId: number;
+  currentUserId: number | string;
   onDeleteMessage: (messageId: number | string) => void;
   onCopyMessage: (content: string) => void;
   canLoadOlder?: boolean;

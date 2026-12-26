@@ -67,10 +67,13 @@ export async function createContactRequest(
 
 export async function fetchIncomingContactRequests(
   token: string,
+  before?: string,
+  signal?: AbortSignal,
 ): Promise<ContactRequestsPage> {
   const { data } = await api.get<ContactRequestsPage>("/contact-requests/received", {
-    params: { limit: 50 },
+    params: { limit: 50, ...(before ? { before } : {}) },
     headers: { Authorization: `Bearer ${token}` },
+    signal,
   });
 
   return data;

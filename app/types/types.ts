@@ -5,7 +5,7 @@ export type Message = {
 };
 
 export interface User {
-  id: number;
+  id: number | string;
   firstName: string;
   lastName: string;
   contact: string;
@@ -24,11 +24,12 @@ export interface ChatMessage {
 }
 
 export type Contact = {
-  id: number;
+  id: number | string;
   first_name: string;
   last_name: string;
   contact: string;
   profile_pic: string;
   message: string;
   isContact: boolean;
+  conversationId?: string;
 };

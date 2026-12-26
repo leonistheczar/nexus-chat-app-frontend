@@ -43,6 +43,9 @@ export default function RecentActivity({
   countLabel,
   onRespond,
   onRetry,
+  hasMore,
+  isLoadingMore,
+  onLoadMore,
 }: {
   requests: IncomingContactRequest[];
   isLoading: boolean;
@@ -52,6 +55,9 @@ export default function RecentActivity({
   countLabel: string;
   onRespond: (requestId: string, action: "accept" | "reject") => void;
   onRetry: () => void;
+  hasMore: boolean;
+  isLoadingMore: boolean;
+  onLoadMore: () => void;
 }) {
   const groups = groupRequestsByDate(requests);
 
@@ -117,6 +123,16 @@ export default function RecentActivity({
               onRespond={onRespond}
             />
           ))}
+          {hasMore && (
+            <button
+              type="button"
+              onClick={onLoadMore}
+              disabled={isLoadingMore}
+              className="w-full rounded-lg border border-background-300 px-3 py-2 text-xs font-medium text-text-700 hover:bg-background-100 disabled:opacity-60"
+            >
+              {isLoadingMore ? "Loading more…" : "Load more requests"}
+            </button>
+          )}
         </div>
       )}
     </section>
